@@ -2,6 +2,8 @@
 
 > **A HIPAA-conscious, AI-powered clinical record assistant that lets healthcare teams ask questions about a patient's medical history in plain English — without ever exposing raw patient identity (PHI/PII) to external AI models or allowing the AI to give unauthorized medical advice.**
 
+🌐 **Live Demo:** [https://secure-ehr-clinical.duckdns.org/](https://secure-ehr-clinical.duckdns.org/)
+
 ---
 
 ## 📖 Part 1: For Everyone (Non-Technical Overview)
@@ -191,10 +193,25 @@ streamlit run src/ui/app.py
 
 ---
 
+### 🐳 Production Deployment (AWS EC2 + Docker + Nginx + HTTPS)
+
+The live deployment at [https://secure-ehr-clinical.duckdns.org/](https://secure-ehr-clinical.duckdns.org/) runs as a containerized stack on AWS EC2 (Ubuntu 24.04):
+
+- **Container ([Dockerfile](Dockerfile), [start.sh](start.sh)):** Uses `python:3.12-slim` with **CPU-only PyTorch** (`torch==2.14.0+cpu`, saving ~4–5 GB of CUDA libraries), starts FastAPI (`uvicorn` on `127.0.0.1:8000`), waits for `/openapi.json` readiness, and launches Streamlit (`8501`).
+- **Database:** PostgreSQL 14 + `pgvector` (`ehr_db`) with `idx_patient_encounters_subject_id` for fast patient-scoped vector search.
+- **Reverse Proxy & SSL:** Nginx proxies HTTPS (`443`) with WebSocket upgrade headers to the container's mapped port, secured with a free Let's Encrypt certificate via Certbot and DuckDNS.
+
+```bash
+docker build --pull -t ehr-validator:latest .
+docker run -d --name ehr-validator --restart unless-stopped --env-file .env -p 8502:8501 ehr-validator:latest
+```
+
+---
+
 ### 🔌 API Reference
 
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
 | `GET` | `/api/v1/patients` | Returns sorted list of `subject_id`s that have generated embeddings. |
-| `POST` | `/api/v1/chat` | Production RAG endpoint: embeds query, retrieves top 5 patient-scoped rows, redacts PHI via Presidio, and runs NeMo Guardrails + DeepSeek. |
+| `POST` | `/api/v1/chat` | Production RAG endpoint: embeds query, retrieves top 5 patient-scoped rows, redacts PHI via Presidio, and runs NeMo Guardrails + Groq (`openai/gpt-oss-120b`). |
 | `POST` | `/api/v1/clinical-query` | Health-check/demo endpoint using hardcoded sample PHI to verify redaction + guardrails without a database. |
